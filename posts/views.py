@@ -14,7 +14,7 @@ class PostList(generics.ListCreateAPIView):
     """
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
-    queryset = Post.objects.annotate(
+    queryset = Post.objects.select_related('owner__profile__house').annotate(
         comments_count=Count('comment', distinct=True),
         likes_count=Count('post_likes', distinct=True),
     ).order_by('-created_at')
@@ -29,11 +29,13 @@ class PostList(generics.ListCreateAPIView):
         'owner__followed__owner__profile',
         'post_likes__owner__profile',
         'owner__profile',
+        'owner__profile__house',
     ]
 
     search_fields = [
         'owner__username',
         'title',
+        'caption',
     ]
 
     ordering_fields = [
@@ -53,7 +55,7 @@ class PostDetail(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PostSerializer
     permission_classes = [IsOwnerOrReadOnly]
     parser_classes = [MultiPartParser, FormParser]
-    queryset = Post.objects.annotate(
+    queryset = Post.objects.select_related('owner__profile__house').annotate(
         comments_count=Count('comment', distinct=True),
         likes_count=Count('post_likes', distinct=True),
     ).order_by('-created_at')
