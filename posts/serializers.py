@@ -8,6 +8,7 @@ class PostSerializer(serializers.ModelSerializer):
     is_owner = serializers.SerializerMethodField()
     profile_id = serializers.ReadOnlyField(source='owner.profile.id')
     profile_image = serializers.ReadOnlyField(source='owner.profile.profile_image.url')
+    house_name = serializers.ReadOnlyField(source='owner.profile.house.name', default=None)
     image = serializers.ImageField(required=False, allow_null=True)
     likes = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     like_id = serializers.SerializerMethodField()
@@ -43,7 +44,9 @@ class PostSerializer(serializers.ModelSerializer):
             'is_owner',
             'profile_id',
             'profile_image',
+            'house_name',
             'image',
+            'title',
             'caption',
             'likes',
             'like_id',

@@ -13,7 +13,7 @@ class CommentListViewTests(APITestCase):
         Comment.objects.create(owner=self.user, post=self.post, content='Nice post!')
         response = self.client.get('/comments/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data['count'], 1)
 
     def test_logged_in_user_can_create_comment(self):
         self.client.login(username='arya', password='pass')
