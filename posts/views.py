@@ -33,6 +33,7 @@ class PostList(generics.ListCreateAPIView):
 
     search_fields = [
         'owner__username',
+        'title',
     ]
 
     ordering_fields = [

@@ -44,6 +44,7 @@ class PostSerializer(serializers.ModelSerializer):
             'profile_id',
             'profile_image',
             'image',
+            'title',
             'caption',
             'likes',
             'like_id',
