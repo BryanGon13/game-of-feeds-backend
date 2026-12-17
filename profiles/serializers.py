@@ -4,9 +4,12 @@ from .models import House, Profile
 
 
 class HouseSerializer(serializers.ModelSerializer):
+    members_count = serializers.ReadOnlyField()
+    posts_count = serializers.ReadOnlyField()
+
     class Meta:
         model = House
-        fields = ['id', 'name', 'description']
+        fields = ['id', 'name', 'description', 'members_count', 'posts_count']
 
 
 class ProfileSerializer(serializers.ModelSerializer):
