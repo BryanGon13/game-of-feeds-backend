@@ -8,7 +8,13 @@ from .serializers import HouseSerializer, ProfileSerializer
 
 
 class HouseList(generics.ListAPIView):
-    queryset = House.objects.all().order_by('name')
+    """
+    List the houses with how many members and posts each one has.
+    """
+    queryset = House.objects.annotate(
+        members_count=Count('members', distinct=True),
+        posts_count=Count('members__owner__posts', distinct=True),
+    ).order_by('name')
     serializer_class = HouseSerializer
 
 
