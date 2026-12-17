@@ -16,6 +16,7 @@ from likes.models import Like
 from posts.models import Post
 from profiles.models import House
 
+from . import demo_cast as cast
 from .demo_content import COMMENTS, DEMO_EMAIL_DOMAIN, HOUSES, MEMBERS, POSTS
 
 PHOTO_TYPES = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -40,6 +41,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument(
+            '--cast',
+            action='store_true',
+            help='The Game of Feeds characters, using pictures already in Cloudinary (demo_cast.py)',
+        )
         source.add_argument('--photos', help='Folder with the photos to post')
         source.add_argument(
             '--from-cloudinary',
@@ -59,15 +65,7 @@ class Command(BaseCommand):
         parser.add_argument('--seed', type=int, default=7, help='Random seed (same seed, same result)')
 
     def handle(self, *args, **options):
-        if options['from_cloudinary'] is not None:
-            photos = self.cloudinary_images(options['from_cloudinary'])
-            if not photos:
-                raise CommandError('No images found in Cloudinary')
-        else:
-            folder = Path(options['photos']).expanduser()
-            photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES) if folder.is_dir() else []
-            if not photos:
-                raise CommandError(f'No photos (.jpg, .png, .webp) found in {folder}')
+        photos = [] if options['cast'] else self.find_photos(options)
 
         demo_users = User.objects.filter(email__endswith=f'@{DEMO_EMAIL_DOMAIN}')
         if options['reset']:
@@ -80,14 +78,31 @@ class Command(BaseCommand):
         rng = random.Random(options['seed'])
         with transaction.atomic():
             houses = self.create_houses()
-            members = self.create_members(houses, options['password'])
-            posts = self.create_posts(members, photos, rng)
-            self.create_social(members, posts, rng)
+            if options['cast']:
+                members = self.create_cast(houses, options['password'], rng)
+                post_count = len(cast.POSTS)
+            else:
+                members = self.create_members(houses, options['password'])
+                posts = self.create_posts(members, photos, rng)
+                self.create_social(members, posts, rng)
+                post_count = len(posts)
 
         self.stdout.write(self.style.SUCCESS(
-            f'Done: {len(members)} members, {len(posts)} posts. '
+            f'Done: {len(members)} members, {post_count} posts. '
             f'Demo login: demo / {options["password"]}'
         ))
+
+    def find_photos(self, options):
+        if options['from_cloudinary'] is not None:
+            photos = self.cloudinary_images(options['from_cloudinary'])
+            if not photos:
+                raise CommandError('No images found in Cloudinary')
+            return photos
+        folder = Path(options['photos']).expanduser()
+        photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES) if folder.is_dir() else []
+        if not photos:
+            raise CommandError(f'No photos (.jpg, .png, .webp) found in {folder}')
+        return photos
 
     def cloudinary_images(self, folder):
         """Public ids of images already uploaded to Cloudinary (skipping the default avatar)"""
@@ -106,6 +121,56 @@ class Command(BaseCommand):
             if not cursor:
                 return sorted(ids)
 
+    def create_cast(self, houses, password, rng):
+        members = {}
+        for username, (name, house, bio, avatar) in cast.CAST.items():
+            user = self.demo_user(username, password)
+            profile = user.profile
+            profile.display_name = name
+            profile.bio = bio
+            profile.house = houses[house] if house else None
+            if avatar:
+                profile.profile_image = avatar
+            profile.save()
+            members[username] = user
+
+        now = timezone.now()
+        posts = []
+        newest_first = list(reversed(cast.POSTS))
+        for index, (author, image, title, caption) in enumerate(newest_first):
+            post = Post.objects.create(
+                owner=members[author], title=title, caption=caption, image=image
+            )
+            age = timedelta(hours=index * 19 + rng.randint(0, 9), minutes=rng.randint(0, 59))
+            Post.objects.filter(pk=post.pk).update(created_at=now - age)
+            posts.append(post)
+
+        people = list(members.values())
+        by_name = {u.username: u for u in people}
+        for post in posts:
+            others = [u for u in people if u != post.owner]
+            for user in rng.sample(others, rng.randint(2, len(others))):
+                Like.objects.get_or_create(owner=user, post=post)
+            options = [(name, text) for name, text in cast.COMMENTS if by_name[name] != post.owner]
+            for name, text in rng.sample(options, rng.randint(1, 3)):
+                Comment.objects.create(owner=by_name[name], post=post, content=text)
+        for user in people:
+            others = [u for u in people if u != user]
+            for followed in rng.sample(others, rng.randint(3, 5)):
+                Follower.objects.get_or_create(owner=user, followed=followed)
+        return people
+
+    def demo_user(self, username, password):
+        user, _ = User.objects.get_or_create(
+            username=username, defaults={'email': f'{username}@{DEMO_EMAIL_DOMAIN}'}
+        )
+        if not user.email.endswith(f'@{DEMO_EMAIL_DOMAIN}'):
+            # Never take over (or reset the password of) a real person's account
+            raise CommandError(f'"{username}" is already a real account. Rename it first.')
+        user.set_password(password)
+        user.save()
+        return user
+
     def create_houses(self):
         houses = {}
         for name, description in HOUSES.items():
@@ -119,14 +184,7 @@ class Command(BaseCommand):
     def create_members(self, houses, password):
         members = []
         for username, display_name, house, bio in MEMBERS:
-            user, _ = User.objects.get_or_create(
-                username=username, defaults={'email': f'{username}@{DEMO_EMAIL_DOMAIN}'}
-            )
-            if not user.email.endswith(f'@{DEMO_EMAIL_DOMAIN}'):
-                # Never take over (or reset the password of) a real person's account
-                raise CommandError(f'"{username}" is already a real account. Rename it first.')
-            user.set_password(password)
-            user.save()
+            user = self.demo_user(username, password)
             profile = user.profile  # created automatically with the user
             profile.display_name = display_name
             profile.bio = bio
