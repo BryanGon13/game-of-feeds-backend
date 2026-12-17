@@ -2,6 +2,7 @@
 Fills the site with demo content so visitors see a lively feed without signing up.
 
     python manage.py seed_demo --photos ~/Documents/Bryan/Projects/demo-photos
+    python manage.py seed_demo --from-cloudinary        # reuse images already in Cloudinary
     python manage.py seed_demo --photos … --reset     # delete the demo content first
 
 Creates 8 demo members across the houses (one of them is the public demo login),

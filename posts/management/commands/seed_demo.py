@@ -39,7 +39,15 @@ class Command(BaseCommand):
     help = 'Fill the site with demo members, posts, comments, likes and follows.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--photos', required=True, help='Folder with the photos to post')
+        source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument('--photos', help='Folder with the photos to post')
+        source.add_argument(
+            '--from-cloudinary',
+            metavar='FOLDER',
+            nargs='?',
+            const='',
+            help='Reuse images already in Cloudinary (optionally only those in FOLDER) instead of uploading',
+        )
         parser.add_argument(
             '--password',
             default='ravens-demo',
@@ -51,10 +59,15 @@ class Command(BaseCommand):
         parser.add_argument('--seed', type=int, default=7, help='Random seed (same seed, same result)')
 
     def handle(self, *args, **options):
-        folder = Path(options['photos']).expanduser()
-        photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES) if folder.is_dir() else []
-        if not photos:
-            raise CommandError(f'No photos (.jpg, .png, .webp) found in {folder}')
+        if options['from_cloudinary'] is not None:
+            photos = self.cloudinary_images(options['from_cloudinary'])
+            if not photos:
+                raise CommandError('No images found in Cloudinary')
+        else:
+            folder = Path(options['photos']).expanduser()
+            photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES) if folder.is_dir() else []
+            if not photos:
+                raise CommandError(f'No photos (.jpg, .png, .webp) found in {folder}')
 
         demo_users = User.objects.filter(email__endswith=f'@{DEMO_EMAIL_DOMAIN}')
         if options['reset']:
@@ -75,6 +88,23 @@ class Command(BaseCommand):
             f'Done: {len(members)} members, {len(posts)} posts. '
             f'Demo login: demo / {options["password"]}'
         ))
+
+    def cloudinary_images(self, folder):
+        """Public ids of images already uploaded to Cloudinary (skipping the default avatar)"""
+        import cloudinary.api
+
+        ids, cursor = [], None
+        while True:
+            options = {'type': 'upload', 'resource_type': 'image', 'max_results': 100}
+            if folder:
+                options['prefix'] = folder.rstrip('/') + '/'
+            if cursor:
+                options['next_cursor'] = cursor
+            page = cloudinary.api.resources(**options)
+            ids += [r['public_id'] for r in page['resources'] if 'default_profile' not in r['public_id']]
+            cursor = page.get('next_cursor')
+            if not cursor:
+                return sorted(ids)
 
     def create_houses(self):
         houses = {}
@@ -109,14 +139,18 @@ class Command(BaseCommand):
         authors = members[1:]  # the public demo account starts with no posts of its own
         now = timezone.now()
         posts = []
-        for index, path in enumerate(photos):
+        for index, photo in enumerate(photos):
             title, caption = POSTS[index % len(POSTS)]
-            self.stdout.write(f'Uploading {path.name}…')
+            if isinstance(photo, Path):
+                self.stdout.write(f'Uploading {photo.name}…')
+                image = prepare_photo(photo)
+            else:
+                image = photo  # already in Cloudinary: just point at it
             post = Post.objects.create(
                 owner=authors[index % len(authors)],
                 title=title,
                 caption=caption,
-                image=prepare_photo(path),
+                image=image,
             )
             # Spread the posts over the last few weeks so the feed has a history
             age = timedelta(hours=index * rng.randint(5, 14), minutes=rng.randint(0, 59))
