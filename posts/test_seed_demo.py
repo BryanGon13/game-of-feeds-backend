@@ -5,6 +5,7 @@ from unittest import mock
 from cloudinary import CloudinaryResource
 from django.contrib.auth.models import User
 from django.core.management import CommandError, call_command
+from django.db.models import F
 from django.test import TestCase
 from PIL import Image
 
@@ -84,6 +85,22 @@ class SeedDemoTests(TestCase):
         self.assertEqual(resources.call_args.kwargs['prefix'], 'old/')
         self.assertEqual(upload.call_count, 0)  # nothing uploaded again
         self.assertEqual(sorted(str(p.image) for p in Post.objects.all()), ['old/a', 'old/b'])
+
+    def test_cast_uses_cloudinary_images_and_gives_everyone_a_profile(self, upload):
+        from posts.management.commands import demo_cast
+
+        call_command('seed_demo', '--cast', '--password', 'pw-123', stdout=open('/dev/null', 'w'))
+        self.assertEqual(upload.call_count, 0)  # pictures are already in Cloudinary
+        self.assertEqual(Post.objects.count(), len(demo_cast.POSTS))
+        jon = User.objects.get(username='jon.snow')
+        self.assertEqual(jon.profile.house.name, 'Stark')
+        self.assertEqual(str(jon.profile.profile_image), 'egvc4jwdwlviuhqe7zm8')
+        self.assertIsNone(User.objects.get(username='night.king').profile.house)
+        self.assertTrue(self.client.login(username='demo', password='pw-123'))
+        newest = Post.objects.order_by('-created_at').first()
+        self.assertEqual(newest.title, demo_cast.POSTS[-1][2])
+        self.assertTrue(Comment.objects.exists())
+        self.assertFalse(Comment.objects.filter(owner=F('post__owner')).exists())
 
     def test_needs_photos(self, upload):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(CommandError):
