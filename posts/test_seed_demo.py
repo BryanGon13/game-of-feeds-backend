@@ -75,6 +75,16 @@ class SeedDemoTests(TestCase):
             self.seed()
         self.assertTrue(self.client.login(username='demo', password='theirs'))
 
+    def test_can_reuse_images_already_in_cloudinary(self, upload):
+        listing = {
+            'resources': [{'public_id': 'old/a'}, {'public_id': 'default_profile_x'}, {'public_id': 'old/b'}],
+        }
+        with mock.patch('cloudinary.api.resources', return_value=listing) as resources:
+            call_command('seed_demo', '--from-cloudinary', 'old', stdout=open('/dev/null', 'w'))
+        self.assertEqual(resources.call_args.kwargs['prefix'], 'old/')
+        self.assertEqual(upload.call_count, 0)  # nothing uploaded again
+        self.assertEqual(sorted(str(p.image) for p in Post.objects.all()), ['old/a', 'old/b'])
+
     def test_needs_photos(self, upload):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(CommandError):
             call_command('seed_demo', '--photos', empty)
